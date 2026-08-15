@@ -1,10 +1,12 @@
 /**
- * recorder.js - 常時リングバッファリングと動体検知時の前後n秒録画・WebM結合
+ * recorder.js - 高画質・ノイズフリーな前後n秒録画エンジン
+ * (ImageBitmapリングバッファ + Canvas.captureStreamによる完全キーフレーム生成)
  */
 
 export class BufferedRecorder {
-    constructor(stream, options = {}) {
-        this.stream = stream;
+    constructor(videoElement, options = {}) {
+        this.video = videoElement;
+        this.audioStream = null;
 
         // 設定値
         this.preSeconds = options.preSeconds || 3;
@@ -19,25 +21,31 @@ export class BufferedRecorder {
         this.onRecordingComplete = options.onRecordingComplete || (() => {});
         this.onCooldownProgress = options.onCooldownProgress || (() => {});
 
-        // 内部状態 ('IDLE' | 'BUFFERING' | 'RECORDING' | 'COOLDOWN')
+        // 状態: 'IDLE' | 'BUFFERING' | 'RECORDING' | 'COOLDOWN'
         this.state = 'IDLE';
+
+        // リングバッファ (ImageBitmap)
+        this.frameBuffer = []; // { bitmap: ImageBitmap, timestamp: number }
+        this.fps = 15; // 15 FPS で滑らかかつ省メモリ
+        this.frameIntervalMs = 1000 / this.fps;
+        this.captureIntervalId = null;
+
+        // 録画用パイプライン
+        this.recordCanvas = document.createElement('canvas');
+        this.recordCtx = this.recordCanvas.getContext('2d');
         this.mediaRecorder = null;
-        this.ringBuffer = []; // { chunk: Blob, timestamp: number }
-        this.activeChunks = [];
-        this.headerChunk = null;
+        this.recordedChunks = [];
+        this.renderLoopId = null;
 
         this.recordingStartTime = 0;
         this.recordingTimer = null;
         this.progressTimer = null;
         this.cooldownTimer = null;
-
         this.targetPostSeconds = this.postSeconds;
-        this.actualRecordingStartTimestamp = 0;
     }
 
-    updateStream(newStream) {
-        this.stop();
-        this.stream = newStream;
+    setAudioStream(stream) {
+        this.audioStream = stream;
     }
 
     updateConfig(settings) {
@@ -49,88 +57,69 @@ export class BufferedRecorder {
     }
 
     /**
-     * バッファリング（監視）開始
+     * 監視（バッファリング）開始
      */
     start() {
-        if (!this.stream || this.state === 'BUFFERING' || this.state === 'RECORDING') return;
+        if (this.state === 'BUFFERING' || this.state === 'RECORDING') return;
 
-        this.cleanTimers();
-        this.ringBuffer = [];
-        this.headerChunk = null;
+        this.clearTimers();
+        this.clearBuffer();
         this.setState('BUFFERING');
 
-        this.initMediaRecorder();
+        // フレームキャプチャーループ開始 (15fps)
+        this.startBufferingLoop();
     }
 
     /**
-     * 録画・バッファリング停止
+     * 監視停止
      */
     stop() {
-        this.cleanTimers();
+        this.clearTimers();
+        this.stopBufferingLoop();
+        this.stopRecordingLoop();
+
         if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
             try {
                 this.mediaRecorder.stop();
             } catch (e) {}
         }
         this.mediaRecorder = null;
-        this.ringBuffer = [];
-        this.activeChunks = [];
-        this.headerChunk = null;
+        this.clearBuffer();
         this.setState('IDLE');
     }
 
-    initMediaRecorder() {
-        if (!this.stream) return;
+    startBufferingLoop() {
+        this.stopBufferingLoop();
+        this.captureIntervalId = setInterval(async () => {
+            if (this.state !== 'BUFFERING') return;
+            if (!this.video || this.video.readyState < 2 || this.video.videoWidth === 0) return;
 
-        const mimeTypes = [
-            'video/webm;codecs=vp8,opus',
-            'video/webm;codecs=vp9,opus',
-            'video/webm'
-        ];
+            try {
+                // カメラフレームからImageBitmapを高速生成
+                const bitmap = await createImageBitmap(this.video);
+                const now = performance.now();
 
-        let selectedMimeType = '';
-        for (const type of mimeTypes) {
-            if (MediaRecorder.isTypeSupported(type)) {
-                selectedMimeType = type;
-                break;
-            }
-        }
+                this.frameBuffer.push({ bitmap, timestamp: now });
 
-        const options = selectedMimeType ? { mimeType: selectedMimeType } : {};
-
-        try {
-            this.mediaRecorder = new MediaRecorder(this.stream, options);
-        } catch (e) {
-            console.error('MediaRecorderの初期化に失敗しました:', e);
-            return;
-        }
-
-        this.mediaRecorder.ondataavailable = (e) => {
-            if (!e.data || e.data.size === 0) return;
-
-            const now = Date.now();
-
-            if (!this.headerChunk) {
-                this.headerChunk = e.data;
-            }
-
-            if (this.state === 'BUFFERING') {
-                // リングバッファに蓄積
-                this.ringBuffer.push({ chunk: e.data, timestamp: now });
-
-                // preSeconds + 1秒 以上古いチャンクを破棄
-                const expireTime = now - ((this.preSeconds + 1) * 1000);
-                while (this.ringBuffer.length > 0 && this.ringBuffer[0].timestamp < expireTime) {
-                    this.ringBuffer.shift();
+                // preSeconds 以上古いフレームは破棄＆メモリ解放
+                const expireTime = now - (this.preSeconds * 1000);
+                while (this.frameBuffer.length > 0 && this.frameBuffer[0].timestamp < expireTime) {
+                    const oldItem = this.frameBuffer.shift();
+                    if (oldItem.bitmap && typeof oldItem.bitmap.close === 'function') {
+                        oldItem.bitmap.close();
+                    }
                 }
-            } else if (this.state === 'RECORDING') {
-                // 録画中の保存バケットに追加
-                this.activeChunks.push(e.data);
+            } catch (err) {
+                // ビットマップ生成失敗時はスキップ
             }
-        };
+        }, this.frameIntervalMs);
+    }
 
-        // 1000ms（1秒）ごとにデータチャンクを生成
-        this.mediaRecorder.start(1000);
+    stopBufferingLoop() {
+        if (this.captureIntervalId) {
+            clearInterval(this.captureIntervalId);
+            this.captureIntervalId = null;
+        }
     }
 
     /**
@@ -142,12 +131,11 @@ export class BufferedRecorder {
         }
 
         if (this.state === 'RECORDING') {
-            // すでに録画中の場合、動きがあれば延長判定
+            // 録画中の延長処理
             if (this.extendOnMotion) {
                 const currentDuration = (Date.now() - this.recordingStartTime) / 1000;
                 if (currentDuration + this.postSeconds <= this.maxDuration) {
                     this.targetPostSeconds = this.postSeconds;
-                    // タイマーを再設定
                     this.resetRecordingTimer();
                 }
             }
@@ -155,35 +143,81 @@ export class BufferedRecorder {
         }
 
         if (this.state === 'BUFFERING') {
-            this.startRecordingFromBuffer();
+            this.startRecordingPipeline();
             return true;
         }
 
         return false;
     }
 
-    startRecordingFromBuffer() {
+    /**
+     * 過去バッファ ＋ リアルタイム録画パイプラインの起動
+     */
+    async startRecordingPipeline() {
+        this.stopBufferingLoop();
         this.setState('RECORDING');
+
         this.recordingStartTime = Date.now();
         this.targetPostSeconds = this.postSeconds;
+        this.recordedChunks = [];
 
-        // リングバッファから直近 preSeconds 分のチャンクを抽出
-        const now = Date.now();
-        const cutoffTime = now - (this.preSeconds * 1000);
-        const preChunks = this.ringBuffer
-            .filter(item => item.timestamp >= cutoffTime)
-            .map(item => item.chunk);
+        // キャンバスサイズをカメラ解像度に合わせる
+        const width = this.video.videoWidth || 1280;
+        const height = this.video.videoHeight || 720;
+        this.recordCanvas.width = width;
+        this.recordCanvas.height = height;
 
-        this.activeChunks = [];
+        // キャンバスからクリーンなMediaStreamを生成 (15fps)
+        const canvasStream = this.recordCanvas.captureStream(this.fps);
 
-        // ヘッダーが欠落しないよう先頭に追加（既にある場合は重複回避）
-        if (this.headerChunk && (!preChunks.length || preChunks[0] !== this.headerChunk)) {
-            this.activeChunks.push(this.headerChunk);
+        // マイク音声トラックがあれば追加
+        if (this.audioStream) {
+            const audioTrack = this.audioStream.getAudioTracks()[0];
+            if (audioTrack) {
+                canvasStream.addTrack(audioTrack);
+            }
         }
 
-        this.activeChunks.push(...preChunks);
+        // MediaRecorder 初期化 (単一セッションで最初からキーフレームを生成)
+        const mimeTypes = [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm'
+        ];
+        let chosenMime = '';
+        for (const m of mimeTypes) {
+            if (MediaRecorder.isTypeSupported(m)) {
+                chosenMime = m;
+                break;
+            }
+        }
 
-        // プログレス通知タイマー
+        const options = chosenMime ? { mimeType: chosenMime, videoBitsPerSecond: 2500000 } : {};
+
+        try {
+            this.mediaRecorder = new MediaRecorder(canvasStream, options);
+        } catch (e) {
+            console.error('MediaRecorder起動エラー:', e);
+            this.startCooldown();
+            return;
+        }
+
+        this.mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) {
+                this.recordedChunks.push(e.data);
+            }
+        };
+
+        this.mediaRecorder.start();
+
+        // 過去フレームバッファを取り出す
+        const pastFrames = [...this.frameBuffer];
+        this.frameBuffer = []; // 参照を移動
+
+        // レンダリングループ（過去フレームをまず描画し、その後ライブカメラ映像を描画）
+        await this.runRenderLoop(pastFrames);
+
+        // プログレス通知
         this.progressTimer = setInterval(() => {
             const elapsed = Math.min(this.maxDuration, (Date.now() - this.recordingStartTime) / 1000);
             this.onRecordingProgress(elapsed, this.preSeconds + this.targetPostSeconds);
@@ -192,12 +226,45 @@ export class BufferedRecorder {
         this.resetRecordingTimer();
     }
 
-    resetRecordingTimer() {
-        if (this.recordingTimer) {
-            clearTimeout(this.recordingTimer);
+    async runRenderLoop(pastFrames) {
+        // 1. 過去フレームを順次キャンバスに描画
+        for (const frame of pastFrames) {
+            if (this.state !== 'RECORDING') {
+                if (frame.bitmap) frame.bitmap.close();
+                continue;
+            }
+
+            if (frame.bitmap) {
+                this.recordCtx.drawImage(frame.bitmap, 0, 0, this.recordCanvas.width, this.recordCanvas.height);
+                frame.bitmap.close();
+            }
+            // 1フレーム分の時間を待機して滑らかにエンコード
+            await new Promise(r => setTimeout(r, this.frameIntervalMs));
         }
 
-        // postSeconds 秒後に録画終了処理
+        // 2. 過去フレーム再生後は、ライブカメラ映像をそのままキャンバスに毎フレーム描画
+        const drawLive = () => {
+            if (this.state !== 'RECORDING') return;
+
+            if (this.video && this.video.readyState >= 2) {
+                this.recordCtx.drawImage(this.video, 0, 0, this.recordCanvas.width, this.recordCanvas.height);
+            }
+            this.renderLoopId = setTimeout(drawLive, this.frameIntervalMs);
+        };
+
+        drawLive();
+    }
+
+    stopRecordingLoop() {
+        if (this.renderLoopId) {
+            clearTimeout(this.renderLoopId);
+            this.renderLoopId = null;
+        }
+    }
+
+    resetRecordingTimer() {
+        if (this.recordingTimer) clearTimeout(this.recordingTimer);
+
         this.recordingTimer = setTimeout(() => {
             this.finishRecording();
         }, this.targetPostSeconds * 1000);
@@ -206,25 +273,22 @@ export class BufferedRecorder {
     finishRecording() {
         if (this.state !== 'RECORDING') return;
 
-        this.cleanTimers();
+        this.clearTimers();
+        this.stopRecordingLoop();
 
-        // 最後のチャンクをフラッシュ要求
         if (this.mediaRecorder && this.mediaRecorder.state === 'recording') {
-            try {
-                this.mediaRecorder.requestData();
-            } catch (e) {}
-        }
+            this.mediaRecorder.onstop = () => {
+                const mimeType = this.mediaRecorder?.mimeType || 'video/webm';
+                const totalBlob = new Blob(this.recordedChunks, { type: mimeType });
+                const totalDurationSec = Math.max(1, Math.round(((Date.now() - this.recordingStartTime) / 1000) + this.preSeconds));
 
-        setTimeout(() => {
-            const mimeType = this.mediaRecorder?.mimeType || 'video/webm';
-            const totalBlob = new Blob(this.activeChunks, { type: mimeType });
-            const totalDurationSec = Math.round(((Date.now() - this.recordingStartTime) / 1000) + this.preSeconds);
-
-            this.onRecordingComplete(totalBlob, totalDurationSec);
-
-            // クールダウン状態へ移行
+                this.onRecordingComplete(totalBlob, totalDurationSec);
+                this.startCooldown();
+            };
+            this.mediaRecorder.stop();
+        } else {
             this.startCooldown();
-        }, 300);
+        }
     }
 
     startCooldown() {
@@ -238,10 +302,8 @@ export class BufferedRecorder {
             if (remaining <= 0) {
                 clearInterval(this.cooldownTimer);
                 this.cooldownTimer = null;
-                // クールダウン終了後、バッファリング監視を自動再開
-                this.ringBuffer = [];
-                this.activeChunks = [];
-                this.setState('BUFFERING');
+                // クールダウン完了後にバッファリング監視を自動再開
+                this.start();
             }
         }, 1000);
     }
@@ -251,7 +313,16 @@ export class BufferedRecorder {
         this.onStateChange(newState);
     }
 
-    cleanTimers() {
+    clearBuffer() {
+        while (this.frameBuffer.length > 0) {
+            const item = this.frameBuffer.shift();
+            if (item.bitmap && typeof item.bitmap.close === 'function') {
+                item.bitmap.close();
+            }
+        }
+    }
+
+    clearTimers() {
         if (this.recordingTimer) clearTimeout(this.recordingTimer);
         if (this.progressTimer) clearInterval(this.progressTimer);
         if (this.cooldownTimer) clearInterval(this.cooldownTimer);

@@ -28,7 +28,7 @@ class App {
             onScoreUpdate: (score, threshold) => this.handleScoreUpdate(score, threshold)
         });
 
-        this.recorder = new BufferedRecorder(null, {
+        this.recorder = new BufferedRecorder(this.dom.video, {
             preSeconds: this.settings.preSeconds,
             postSeconds: this.settings.postSeconds,
             maxDuration: this.settings.maxDuration,
@@ -216,7 +216,7 @@ class App {
             this.dom.mainBtnText.textContent = 'カメラ起動中...';
             try {
                 const stream = await this.camera.start(this.settings.facingMode, this.settings.resolution);
-                this.recorder.updateStream(stream);
+                this.recorder.setAudioStream(stream);
                 this.recorder.start();
                 this.detector.start();
                 this.requestWakeLock();
