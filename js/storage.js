@@ -12,9 +12,9 @@ export const DEFAULT_SETTINGS = {
     minPixelPercent: 0.8,   // 画面変化ピクセル比率のしきい値 (%)
     cooldownSeconds: 4,     // 検知後の待機時間 (秒)
     autoDownload: false,    // 検知時に即時ダウンロードするか
-    soundAlert: true,       // 検知時に音を鳴らすか
+    soundAlert: false,      // 検知時に音を鳴らすか (デフォルトOFF)
     flashAlert: false,      // 検知時に背面LEDを点灯させるか
-    vibrateAlert: true,     // 検知時にバイブレーションを鳴らすか
+    vibrateAlert: false,    // 検知時にバイブレーションを鳴らすか (デフォルトOFF)
     stealthMode: false,     // 省電力・ステルスモード
     facingMode: 'environment', // カメラ向き ('environment' | 'user')
     resolution: '720p',     // 解像度 ('480p' | '720p' | '1080p')

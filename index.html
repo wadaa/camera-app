@@ -82,6 +82,8 @@
         <!-- 下部コントロールバー -->
         <div class="bottom-controls">
             <button id="btn-toggle-cam" class="quick-toggle-btn" title="カメラ反転" aria-label="カメラ反転">🔄</button>
+            <button id="btn-toggle-sound" class="quick-toggle-btn" title="検知音 ON/OFF" aria-label="検知音 ON/OFF">🔇</button>
+            <button id="btn-toggle-vibe" class="quick-toggle-btn" title="バイブ ON/OFF" aria-label="バイブ ON/OFF">📴</button>
             <button id="btn-toggle-torch" class="quick-toggle-btn" title="ライト点灯" aria-label="ライト点灯">🔦</button>
             <button id="btn-stealth" class="quick-toggle-btn" title="ステルス省電力" aria-label="ステルス省電力">🌙</button>
             <button id="btn-main-action" class="action-btn primary">
@@ -206,7 +208,7 @@
                                 <div class="setting-desc">動体検知時に短い警告音を鳴らす</div>
                             </div>
                             <label class="switch">
-                                <input id="input-sound-alert" type="checkbox" checked>
+                                <input id="input-sound-alert" type="checkbox">
                                 <span class="slider"></span>
                             </label>
                         </div>
@@ -219,7 +221,7 @@
                                 <div class="setting-desc">検知時にスマホを振動させる</div>
                             </div>
                             <label class="switch">
-                                <input id="input-vibrate-alert" type="checkbox" checked>
+                                <input id="input-vibrate-alert" type="checkbox">
                                 <span class="slider"></span>
                             </label>
                         </div>

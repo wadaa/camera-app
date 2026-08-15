@@ -45,6 +45,7 @@ class App {
         this.initAudio();
         this.bindEvents();
         this.checkDevice();
+        this.updateQuickToggleButtons();
         this.renderMaskCanvas();
         this.updateGalleryBadge();
         this.initPWA();
@@ -73,6 +74,8 @@ class App {
             mainBtnIcon: document.getElementById('main-btn-icon'),
             mainBtnText: document.getElementById('main-btn-text'),
             btnToggleCam: document.getElementById('btn-toggle-cam'),
+            btnToggleSound: document.getElementById('btn-toggle-sound'),
+            btnToggleVibe: document.getElementById('btn-toggle-vibe'),
             btnToggleTorch: document.getElementById('btn-toggle-torch'),
             btnStealth: document.getElementById('btn-stealth'),
             stealthOverlay: document.getElementById('stealth-overlay'),
@@ -529,6 +532,26 @@ class App {
             }
         };
 
+        // サウンドON/OFF切替
+        this.dom.btnToggleSound.onclick = () => {
+            this.settings.soundAlert = !this.settings.soundAlert;
+            this.saveSettings();
+            this.updateQuickToggleButtons();
+            if (this.settings.soundAlert) {
+                this.playBeep();
+            }
+        };
+
+        // バイブON/OFF切替
+        this.dom.btnToggleVibe.onclick = () => {
+            this.settings.vibrateAlert = !this.settings.vibrateAlert;
+            this.saveSettings();
+            this.updateQuickToggleButtons();
+            if (this.settings.vibrateAlert && navigator.vibrate) {
+                try { navigator.vibrate(100); } catch (e) {}
+            }
+        };
+
         // フラッシュ切替
         this.dom.btnToggleTorch.onclick = async () => {
             if (!this.camera.torchSupported) {
@@ -694,6 +717,7 @@ class App {
         this.dom.inputVibrateAlert.checked = this.settings.vibrateAlert;
         this.dom.inputFlashAlert.checked = this.settings.flashAlert;
         this.dom.selectResolution.value = this.settings.resolution;
+        this.updateQuickToggleButtons();
     }
 
     readSettingsFromUI() {
@@ -711,6 +735,23 @@ class App {
 
         this.saveSettings();
         this.syncSettingsToModules();
+        this.updateQuickToggleButtons();
+    }
+
+    updateQuickToggleButtons() {
+        // サウンドボタンの見た目更新
+        if (this.dom.btnToggleSound) {
+            this.dom.btnToggleSound.textContent = this.settings.soundAlert ? '🔊' : '🔇';
+            this.dom.btnToggleSound.classList.toggle('active', this.settings.soundAlert);
+            this.dom.btnToggleSound.title = this.settings.soundAlert ? '検知音: ON' : '検知音: OFF (消音)';
+        }
+
+        // バイブボタンの見た目更新
+        if (this.dom.btnToggleVibe) {
+            this.dom.btnToggleVibe.textContent = this.settings.vibrateAlert ? '📳' : '📴';
+            this.dom.btnToggleVibe.classList.toggle('active', this.settings.vibrateAlert);
+            this.dom.btnToggleVibe.title = this.settings.vibrateAlert ? 'バイブレーション: ON' : 'バイブレーション: OFF';
+        }
     }
 
     saveSettings() {
