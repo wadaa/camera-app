@@ -350,18 +350,51 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Bottom Controls Bar
+   Bottom Controls Section (2-tier layout)
    -------------------------------------------------------------------------- */
-.bottom-controls {
+.bottom-controls-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 2px 0;
+    margin-top: auto;
+}
+
+.quick-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 4px 0;
+    gap: 8px;
+}
+
+.quick-toggle-btn {
+    flex: 1;
+    height: 44px;
+    background: var(--bg-card);
+    border: 1px solid var(--bg-card-border);
+    color: var(--text-primary);
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1.15rem;
+    backdrop-filter: blur(12px);
+    transition: all 0.2s ease;
+}
+
+.quick-toggle-btn:active {
+    transform: scale(0.92);
+}
+
+.quick-toggle-btn.active {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+    box-shadow: var(--glow-cyan);
 }
 
 .action-btn {
-    flex: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -391,27 +424,12 @@ body {
     box-shadow: 0 4px 18px rgba(220, 38, 38, 0.4);
 }
 
-.quick-toggle-btn {
-    background: var(--bg-card);
-    border: 1px solid var(--bg-card-border);
-    color: var(--text-primary);
-    width: 48px;
-    height: 48px;
+.main-cta-btn {
+    width: 100%;
+    padding: 14px 20px;
+    font-size: 1.02rem;
+    letter-spacing: 0.02em;
     border-radius: var(--radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    font-size: 1.2rem;
-    backdrop-filter: blur(12px);
-    transition: all 0.2s ease;
-}
-
-.quick-toggle-btn.active {
-    background: rgba(56, 189, 248, 0.2);
-    border-color: var(--accent-cyan);
-    color: var(--accent-cyan);
-    box-shadow: var(--glow-cyan);
 }
 
 /* --------------------------------------------------------------------------
