@@ -11,6 +11,8 @@ class App {
     constructor() {
         this.settings = SettingsManager.load();
         this.isMonitoring = false;
+        this.isWarmingUp = false;
+        this.warmupTimer = null;
         this.wakeLock = null;
         this.isMaskEditing = false;
         this.currentPreviewItem = null;
@@ -201,6 +203,11 @@ class App {
         if (this.isMonitoring) {
             // 停止
             this.isMonitoring = false;
+            this.isWarmingUp = false;
+            if (this.warmupTimer) {
+                clearInterval(this.warmupTimer);
+                this.warmupTimer = null;
+            }
             this.detector.stop();
             this.recorder.stop();
             this.camera.stop();
@@ -222,10 +229,29 @@ class App {
                 this.requestWakeLock();
 
                 this.isMonitoring = true;
+                this.isWarmingUp = true;
                 this.dom.btnMainAction.classList.add('running');
                 this.dom.mainBtnIcon.textContent = '⏹';
                 this.dom.mainBtnText.textContent = '監視を停止する';
-                this.updateStatusTag('BUFFERING', '監視中 (バッファリング)');
+
+                // 起動直後の誤検知防止ウォームアップ（3秒間）
+                let warmupSec = 3;
+                this.updateStatusTag('COOLDOWN', `初期化中 (${warmupSec}s)...`);
+
+                this.warmupTimer = setInterval(() => {
+                    warmupSec--;
+                    if (warmupSec > 0) {
+                        this.updateStatusTag('COOLDOWN', `初期化中 (${warmupSec}s)...`);
+                    } else {
+                        clearInterval(this.warmupTimer);
+                        this.warmupTimer = null;
+                        this.isWarmingUp = false;
+                        if (this.isMonitoring && this.recorder.state === 'BUFFERING') {
+                            this.updateStatusTag('BUFFERING', '監視中 (バッファリング)');
+                        }
+                    }
+                }, 1000);
+
             } catch (err) {
                 alert('カメラの起動に失敗しました。カメラのアクセス権限を許可してください。');
                 console.error(err);
@@ -235,7 +261,7 @@ class App {
     }
 
     handleMotionDetected(percent) {
-        if (!this.isMonitoring) return;
+        if (!this.isMonitoring || this.isWarmingUp) return;
         const triggered = this.recorder.triggerMotion();
         if (triggered && this.recorder.state === 'RECORDING') {
             this.triggerAlerts();
@@ -268,7 +294,9 @@ class App {
         } else if (state === 'BUFFERING') {
             this.dom.viewfinder.classList.remove('recording');
             this.dom.recTimer.style.display = 'none';
-            this.updateStatusTag('BUFFERING', '監視中 (常時バッファ)');
+            if (!this.isWarmingUp) {
+                this.updateStatusTag('BUFFERING', '監視中 (常時バッファ)');
+            }
         } else {
             this.dom.viewfinder.classList.remove('recording');
             this.dom.recTimer.style.display = 'none';

@@ -5,18 +5,18 @@
   - [x] 実装計画書（implementation_plan.md）の作成 <!-- id: 1-2 -->
   - [x] タスクリスト（task.md）の作成 <!-- id: 1-3 -->
 - [x] **2. UI・デザイン基盤の実装**
-  - [x] `index.html` の骨格作成（ファインダー、Android専用バッジ、感度バー、操作バー、モーダル類） <!-- id: 2-1 -->
-  - [x] `css/style.css` の作成（モダンセキュリティ風ダークUI、Glassmorphism、アニメーション、レスポンシブ） <!-- id: 2-2 -->
+  - [x] `index.html` の骨格作成 <!-- id: 2-1 -->
+  - [x] `css/style.css` の作成 <!-- id: 2-2 -->
   - [x] `manifest.json` と PWA対応 <!-- id: 2-3 -->
 - [x] **3. コアロジックモジュールの実装**
-  - [x] `js/storage.js`: 設定（localStorage）と動画ギャラリー（IndexedDB）の永続化管理 <!-- id: 3-1 -->
-  - [x] `js/camera.js`: カメラ取得、解像度・カメラ切替、フラッシュ/トーチ制御 <!-- id: 3-2 -->
-  - [x] `js/motion_detector.js`: Canvas差分解析、感度メーター、マスク除外エリア処理 <!-- id: 3-3 -->
-  - [x] `js/recorder.js`: 前後録画エンジンの実装 <!-- id: 3-4 -->
-  - [x] `js/app.js`: アプリ全体の統合・ステート管理・WakeLock制御・UIイベント連携 <!-- id: 3-5 -->
-- [x] **4. 録画動画のモザイク・ブロックノイズ解消改修**
-  - [x] `js/recorder.js` を `ImageBitmap` リングバッファ ＋ `Canvas.captureStream` 方式に刷新（キーフレーム欠落とタイムスタンプ不整合の完全解消） <!-- id: 4-1 -->
-  - [x] `js/app.js` との連携更新 <!-- id: 4-2 -->
-  - [x] 動作検証とブロックノイズ解消の確認 <!-- id: 4-3 -->
+  - [x] `js/storage.js`: 設定とIndexedDB管理 <!-- id: 3-1 -->
+  - [x] `js/camera.js`: カメラ取得・フラッシュ制御 <!-- id: 3-2 -->
+  - [x] `js/motion_detector.js`: Canvas差分解析 <!-- id: 3-3 -->
+  - [x] `js/recorder.js`: 前後録画エンジン <!-- id: 3-4 -->
+  - [x] `js/app.js`: メイン統合 <!-- id: 3-5 -->
+- [x] **4. 録画品質と起動時動作の改善**
+  - [x] `js/recorder.js` を FIFOフレームキュー方式に改良（中抜け・タイムラグを完全解消し、前後シームレスな連続録画を実現） <!-- id: 4-1 -->
+  - [x] 監視起動直後のウォームアップガード（起動後3秒間の誤検知ブロック＆UI表示）の実装 <!-- id: 4-2 -->
+  - [x] 動作確認・検証 <!-- id: 4-3 -->
 - [x] **5. 完了ドキュメント作成・更新**
   - [x] `walkthrough.md` の更新 <!-- id: 5-1 -->
