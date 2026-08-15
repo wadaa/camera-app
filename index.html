@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Android Motion Cam - 動体検知・前後録画カメラ</title>
+    <meta name="description" content="Androidスマホ専用の動体検知カメラWebアプリ。動体を検知した瞬間の前後n秒間を自動で録画・保存します。">
+    <meta name="theme-color" content="#07090e">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="./css/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📹</text></svg>">
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- 非Android端末用通知バー -->
+        <div id="device-notice" class="device-notice">
+            <span>ℹ️ 本アプリは <strong>Android Chrome</strong> 向けに最適化されています</span>
+            <button id="btn-close-notice" class="device-notice-close" aria-label="閉じる">×</button>
+        </div>
+
+        <!-- ヘッダー -->
+        <header class="app-header">
+            <div class="android-badge">
+                <span class="icon">🤖</span>
+                <span>Android Chrome 専用</span>
+            </div>
+            <div class="header-actions">
+                <button id="btn-gallery" class="icon-btn" title="録画一覧" aria-label="録画一覧">
+                    📁
+                    <span id="gallery-count-badge" class="badge-count" style="display: none;">0</span>
+                </button>
+                <button id="btn-settings" class="icon-btn" title="設定" aria-label="設定">
+                    ⚙️
+                </button>
+            </div>
+        </header>
+
+        <!-- ビューファインダー（カメラ映像表示エリア） -->
+        <div id="viewfinder" class="viewfinder-container">
+            <video id="camera-video" playsinline muted autoplay></video>
+            <canvas id="mask-canvas"></canvas>
+
+            <!-- HUDオーバーレイ -->
+            <div class="hud-overlay">
+                <div class="hud-corners"></div>
+                <div class="hud-top">
+                    <div id="status-tag" class="status-tag">
+                        <span class="status-dot"></span>
+                        <span id="status-text">待機中 (IDLE)</span>
+                    </div>
+                    <div id="rec-timer" class="rec-timer" style="display: none;">00:00</div>
+                </div>
+            </div>
+
+            <!-- マスク編集時ツールバー -->
+            <div id="mask-toolbar" class="mask-toolbar">
+                <span class="mask-hint">除外したいエリアをタップ</span>
+                <div style="display: flex; gap: 8px;">
+                    <button id="btn-clear-mask" class="action-btn" style="padding: 6px 12px; font-size: 0.75rem; background: rgba(255,255,255,0.1); color: #fff;">クリア</button>
+                    <button id="btn-done-mask" class="action-btn primary" style="padding: 6px 12px; font-size: 0.75rem;">完了</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 動体検知メーター -->
+        <div class="motion-meter-container">
+            <div class="meter-header">
+                <div class="meter-label">
+                    <span>⚡ 動体レベル</span>
+                </div>
+                <div class="meter-val">
+                    <span id="motion-current-val">0.0%</span> / <span id="motion-threshold-val" style="color: var(--text-muted);">0.8%</span>
+                </div>
+            </div>
+            <div class="meter-track">
+                <div id="meter-fill" class="meter-fill"></div>
+                <div id="meter-threshold-line" class="meter-threshold-line" style="left: 15%;"></div>
+            </div>
+        </div>
+
+        <!-- 下部コントロールバー -->
+        <div class="bottom-controls">
+            <button id="btn-toggle-cam" class="quick-toggle-btn" title="カメラ反転" aria-label="カメラ反転">🔄</button>
+            <button id="btn-toggle-torch" class="quick-toggle-btn" title="ライト点灯" aria-label="ライト点灯">🔦</button>
+            <button id="btn-stealth" class="quick-toggle-btn" title="ステルス省電力" aria-label="ステルス省電力">🌙</button>
+            <button id="btn-main-action" class="action-btn primary">
+                <span id="main-btn-icon">▶</span>
+                <span id="main-btn-text">監視を開始する</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ステルス・省電力オーバーレイ -->
+    <div id="stealth-overlay" class="stealth-overlay">
+        <div class="stealth-hint">画面タップで復帰</div>
+    </div>
+
+    <!-- 設定モーダル -->
+    <div id="modal-settings" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">⚙️ 監視＆録画設定</h2>
+                <button id="btn-close-settings" class="icon-btn" style="width: 32px; height: 32px;">✕</button>
+            </div>
+            <div class="modal-body">
+                <!-- 録画設定 -->
+                <div class="setting-section">
+                    <div class="section-title">📹 録画バッファ設定</div>
+                    
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">検知「前」の録画秒数</span>
+                            <span id="val-pre-seconds" class="setting-val-display">3秒</span>
+                        </div>
+                        <input id="input-pre-seconds" type="range" min="1" max="10" step="1" value="3">
+                        <span class="setting-desc">動体が起きる何秒前まで遡って保存するか</span>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">検知「後」の録画秒数</span>
+                            <span id="val-post-seconds" class="setting-val-display">5秒</span>
+                        </div>
+                        <input id="input-post-seconds" type="range" min="1" max="15" step="1" value="5">
+                        <span class="setting-desc">検知後、何秒間録画を継続するか</span>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">動体継続時の自動延長</div>
+                                <div class="setting-desc">動きが続いている間、最大30秒まで延長</div>
+                            </div>
+                            <label class="switch">
+                                <input id="input-extend-motion" type="checkbox" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 検知設定 -->
+                <div class="setting-section">
+                    <div class="section-title">🎯 動体検知チューニング</div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">検知感度</span>
+                            <span id="val-sensitivity" class="setting-val-display">25</span>
+                        </div>
+                        <input id="input-sensitivity" type="range" min="5" max="95" step="5" value="25">
+                        <span class="setting-desc">高いほどわずかな明るさ・ピクセルの変化に反応</span>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">画面変化比率のしきい値</span>
+                            <span id="val-pixel-percent" class="setting-val-display">0.8%</span>
+                        </div>
+                        <input id="input-pixel-percent" type="range" min="0.1" max="5.0" step="0.1" value="0.8">
+                        <span class="setting-desc">画面の何％以上が変化したら録画を開始するか</span>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">録画後のクールダウン</span>
+                            <span id="val-cooldown" class="setting-val-display">4秒</span>
+                        </div>
+                        <input id="input-cooldown" type="range" min="1" max="20" step="1" value="4">
+                        <span class="setting-desc">録画完了後、次の検知を行うまでの待機時間</span>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">検知除外マスクの編集</div>
+                                <div class="setting-desc">揺れるカーテンや時計などを検知から除外</div>
+                            </div>
+                            <button id="btn-edit-mask" class="action-btn" style="padding: 6px 14px; font-size: 0.8rem; background: rgba(56, 189, 248, 0.2); color: var(--accent-cyan);">編集する</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 通知・アクション -->
+                <div class="setting-section">
+                    <div class="section-title">🔔 アラート ＆ 保存</div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">端末への自動ダウンロード</div>
+                                <div class="setting-desc">検知時にWebMファイルを即座にダウンロード</div>
+                            </div>
+                            <label class="switch">
+                                <input id="input-auto-download" type="checkbox">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">検知音 (ビープ音)</div>
+                                <div class="setting-desc">動体検知時に短い警告音を鳴らす</div>
+                            </div>
+                            <label class="switch">
+                                <input id="input-sound-alert" type="checkbox" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">バイブレーション</div>
+                                <div class="setting-desc">検知時にスマホを振動させる</div>
+                            </div>
+                            <label class="switch">
+                                <input id="input-vibrate-alert" type="checkbox" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <div>
+                                <div class="setting-label">検知時LEDフラッシュ点灯</div>
+                                <div class="setting-desc">暗所で動体検知時にライトを自動点灯</div>
+                            </div>
+                            <label class="switch">
+                                <input id="input-flash-alert" type="checkbox">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- デバイス設定 -->
+                <div class="setting-section">
+                    <div class="section-title">📱 デバイス設定</div>
+
+                    <div class="setting-item">
+                        <div class="setting-row">
+                            <span class="setting-label">録画解像度</span>
+                            <select id="select-resolution" class="modern-select">
+                                <option value="480p">480p (省エネ・軽量)</option>
+                                <option value="720p" selected>720p (標準HD)</option>
+                                <option value="1080p">1080p (高画質フルHD)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button id="btn-reset-settings" class="action-btn" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);">⚙️ 設定を初期値に戻す</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ギャラリーモーダル -->
+    <div id="modal-gallery" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">📁 保存された録画一覧</h2>
+                <div style="display: flex; gap: 8px;">
+                    <button id="btn-clear-gallery" class="icon-btn" title="全削除" style="width: 32px; height: 32px; color: #f87171;">🗑️</button>
+                    <button id="btn-close-gallery" class="icon-btn" style="width: 32px; height: 32px;">✕</button>
+                </div>
+            </div>
+            <div class="modal-body">
+                <div id="gallery-list-container">
+                    <div class="gallery-empty">録画された動画はありません</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 動画再生プレビューモーダル -->
+    <div id="modal-preview" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title">🎬 録画再生</h2>
+                <button id="btn-close-preview" class="icon-btn" style="width: 32px; height: 32px;">✕</button>
+            </div>
+            <div class="modal-body preview-modal-body">
+                <video id="preview-video" controls playsinline></video>
+                <div style="display: flex; gap: 10px; margin-top: 10px;">
+                    <button id="btn-download-preview" class="action-btn primary">⬇️ WebMを保存</button>
+                    <button id="btn-delete-preview" class="action-btn" style="background: rgba(239, 68, 68, 0.2); color: #f87171;">🗑️ 削除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+</body>
+</html>
